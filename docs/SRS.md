@@ -21,7 +21,7 @@ Show text, headings, paragraphs, tables, metadata, and rule-extracted date, amou
 
 ## Understand My Data mode
 
-Support summaries, key points, document questions, averages, totals, extrema, comparisons, missing values, trends, table explanations, and charts. Route deterministic numerical requests to Python. Document answers must be grounded in retrieved sections or explicitly say evidence is missing.
+Support summaries, key points, document questions, averages, totals, extrema, comparisons, missing values, trends, table explanations, and charts. Route deterministic numerical requests to Python. Document answers must be grounded in retrieved sections or explicitly say evidence is missing. Provide a separate general chatbot that works without an uploaded file and sends only chat messages and recent conversation history after separate consent; it must not include uploaded document content.
 
 ## Exports
 
@@ -29,7 +29,7 @@ Export processed results as TXT, CSV, XLSX, and JSON. Preserve Urdu using UTF-8;
 
 ## Security and privacy
 
-Validate file extension and signature, enforce size limits, generate safe stored names, and block path traversal. Never run uploaded files or macros. Treat uploaded text as untrusted. Do not commit documents, databases, or environment files. Optional AI Q&A sends retrieved excerpts to the OpenAI API only after the user enters a key, checks consent, and submits a question. The key is not written to disk by the app. API use may be billed separately from ChatGPT.
+Validate file extension and signature, enforce size limits, generate safe stored names, and block path traversal. Never run uploaded files or macros. Treat uploaded text as untrusted. Do not commit documents, databases, or environment files. Optional AI document Q&A sends retrieved excerpts to the OpenAI API only after the user enters a key, checks document-Q&A consent, and submits a question. General chatbot sends chat messages and recent conversation history only after separate consent. The key is not written to disk by the app. API use may be billed separately from ChatGPT.
 
 ## Nonfunctional requirements
 
