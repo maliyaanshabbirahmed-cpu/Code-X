@@ -1,36 +1,71 @@
 from __future__ import annotations
 
+import hashlib
 import io
-import re
+import zipfile
 from pathlib import Path
+from uuid import uuid4
 
 import pandas as pd
 import streamlit as st
-from documind.llm.grounded_qa import answer_from_evidence, answer_general_chat, retrieve_evidence
+
+from documind.llm.grounded_qa import answer_general_chat
 
 
-st.set_page_config(page_title="DocuMind AI", page_icon="📄", layout="wide")
+st.set_page_config(page_title="Open Code Chat", page_icon="✦", layout="wide")
+st.markdown(
+    """<style>
+    .block-container { max-width: 1120px; padding-top: 2.2rem; padding-bottom: 3rem; }
+    [data-testid="stSidebar"] { border-right: 1px solid rgba(128,128,128,.18); }
+    [data-testid="stChatMessage"] { border: 1px solid rgba(128,128,128,.16); border-radius: 16px; padding: .7rem 1rem; }
+    div.stButton > button { border-radius: 10px; }
+    </style>""",
+    unsafe_allow_html=True,
+)
 
 
-def extract_upload(upload) -> tuple[str, dict[str, pd.DataFrame], str | None]:
-    """Read supported files in memory and return text, tables, and an error."""
-    name = upload.name
+SUPPORTED_EXTENSIONS = {".pdf", ".docx", ".xlsx", ".xlsm", ".csv", ".txt"}
+PROVIDER_URLS = {
+    "OpenAI": "",
+    "Groq": "https://api.groq.com/openai/v1",
+    "OpenRouter": "https://openrouter.ai/api/v1",
+    "Together AI": "https://api.together.ai/v1",
+    "DeepSeek": "https://api.deepseek.com",
+}
+MODEL_SUGGESTIONS = {
+    "OpenAI": [
+        ("Fast and lower cost", "gpt-6-luna"),
+        ("Balanced", "gpt-6.2-sol"),
+        ("Advanced reasoning", "gpt-6.3-astra"),
+    ],
+    "Groq": [
+        ("Fast", "llama-3.1-8b-instant"),
+        ("More capable", "llama-3.3-70b-versatile"),
+    ],
+    "OpenRouter": [("Automatic model selection", "openrouter/auto")],
+    "Together AI": [("Fast general purpose", "deepseek-ai/DeepSeek-V4.1-Flash-1017-fast")],
+    "DeepSeek": [
+        ("Fast general purpose", "deepseek-flash"),
+        ("Advanced reasoning", "deepseek-v4-pro"),
+    ],
+}
+
+
+def extract_bytes(name: str, raw: bytes) -> tuple[str, str | None]:
+    """Extract searchable text from one supported in-memory file."""
     suffix = Path(name).suffix.lower()
-    raw = upload.getvalue()
-    tables: dict[str, pd.DataFrame] = {}
     try:
         if suffix == ".txt":
-            return raw.decode("utf-8-sig", errors="replace"), tables, None
+            return raw.decode("utf-8-sig", errors="replace"), None
         if suffix == ".csv":
             frame = pd.read_csv(io.BytesIO(raw), encoding="utf-8-sig", nrows=100_000)
-            tables[name] = frame
-            return frame.to_csv(index=False), tables, None
+            return frame.to_csv(index=False), None
         if suffix in {".xlsx", ".xlsm"}:
             workbook = pd.read_excel(io.BytesIO(raw), sheet_name=None, nrows=100_000)
-            for sheet, frame in workbook.items():
-                tables[f"{name} · {sheet}"] = frame
-            text = "\n\n".join(f"Sheet: {sheet}\n{frame.to_csv(index=False)}" for sheet, frame in workbook.items())
-            return text, tables, None
+            text = "\n\n".join(
+                f"Sheet: {sheet}\n{frame.to_csv(index=False)}" for sheet, frame in workbook.items()
+            )
+            return text, None
         if suffix == ".pdf":
             import fitz
 
@@ -38,327 +73,185 @@ def extract_upload(upload) -> tuple[str, dict[str, pd.DataFrame], str | None]:
             with fitz.open(stream=raw, filetype="pdf") as pdf:
                 for page_number, page in enumerate(pdf, start=1):
                     pages.append(f"[Page {page_number}]\n{page.get_text()}")
-            return "\n\n".join(pages), tables, None
+            return "\n\n".join(pages), None
         if suffix == ".docx":
             from docx import Document
 
             document = Document(io.BytesIO(raw))
-            paragraphs = [p.text for p in document.paragraphs if p.text.strip()]
-            table_sections = []
+            paragraphs = [paragraph.text for paragraph in document.paragraphs if paragraph.text.strip()]
+            tables = []
             for index, table in enumerate(document.tables, start=1):
                 rows = [[cell.text for cell in row.cells] for row in table.rows]
                 if rows:
-                    header, *body = rows
-                    tables[f"{name} · Table {index}"] = pd.DataFrame(body, columns=header)
-                    table_sections.append(
-                        f"Table {index}:\n" + "\n".join(" | ".join(row) for row in rows)
-                    )
-            return "\n\n".join([*paragraphs, *table_sections]), tables, None
-    except Exception as exc:  # Keep one malformed upload from blocking the rest.
-        return "", {}, f"Could not read {name}: {exc}"
-    return "", {}, f"Unsupported file type: {suffix or '(no extension)'}"
+                    tables.append(f"Table {index}:\n" + "\n".join(" | ".join(row) for row in rows))
+            return "\n\n".join([*paragraphs, *tables]), None
+    except Exception as exc:
+        return "", f"Could not read {name}: {exc}"
+    return "", f"Unsupported file type: {suffix or '(no extension)'}"
 
 
-def find_evidence(text: str, question: str, limit: int = 6) -> list[tuple[int, str]]:
-    terms = [word.lower() for word in re.findall(r"[\w'-]+", question) if len(word) > 2]
-    chunks = re.split(r"(?<=[.!?])\s+|\n+", text)
-    ranked = []
-    for index, chunk in enumerate(chunks):
-        clean = " ".join(chunk.split())
-        if not clean:
-            continue
-        score = sum(clean.lower().count(term) for term in terms)
-        if score:
-            ranked.append((score, index + 1, clean))
-    ranked.sort(key=lambda item: (-item[0], item[1]))
-    return [(line, content) for _, line, content in ranked[:limit]]
+def unpack_upload(upload) -> tuple[list[tuple[str, bytes]], str | None]:
+    """Return one file or supported files in a ZIP archive, without writing to disk."""
+    name = upload.name
+    raw = upload.getvalue()
+    if Path(name).suffix.lower() != ".zip":
+        return [(name, raw)], None
+    try:
+        with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+            members = [item for item in archive.infolist() if not item.is_dir()]
+            if len(members) > 100:
+                return [], f"{name} contains too many files (maximum 100)."
+            total_size = sum(item.file_size for item in members)
+            if total_size > 200_000_000:
+                return [], f"{name} expands beyond the 200 MB limit."
+            contents = []
+            for item in members:
+                member_name = item.filename.replace("\\", "/").split("/")[-1]
+                if Path(member_name).suffix.lower() in SUPPORTED_EXTENSIONS:
+                    contents.append((member_name, archive.read(item)))
+            if not contents:
+                return [], f"No supported files were found in {name}."
+            return contents, None
+    except (zipfile.BadZipFile, OSError) as exc:
+        return [], f"Could not open {name}: {exc}"
 
 
-st.title("📄 DocuMind AI")
-st.caption("One workspace for document search, AI chat, and data analysis.")
-with st.container(border=True):
-    st.markdown("**Choose a workspace**")
-    guide_columns = st.columns(3)
-    guide_columns[0].markdown("**Documents**  \nFind evidence, ask grounded questions, and inspect extracted text.")
-    guide_columns[1].markdown("**Chatbot**  \nChat with an API model even when no file is uploaded.")
-    guide_columns[2].markdown("**Analytics**  \nUpload CSV or Excel data for statistics and charts.")
+if "chat_sessions" not in st.session_state:
+    first_id = uuid4().hex
+    st.session_state.chat_sessions = {
+        first_id: {"title": "New chat", "messages": [], "documents": {}}
+    }
+    st.session_state.active_chat_id = first_id
 
 with st.sidebar:
-    st.header("Your documents")
-    uploads = st.file_uploader(
-        "Choose files",
-        type=["pdf", "docx", "xlsx", "xlsm", "csv", "txt"],
-        accept_multiple_files=True,
-        help="Files are read in memory for this session. This starter does not save uploads.",
-    )
-    st.subheader("AI settings")
-    provider_urls = {
-        "OpenAI": "",
-        "Groq": "https://api.groq.com/openai/v1",
-        "OpenRouter": "https://openrouter.ai/api/v1",
-        "Together AI": "https://api.together.ai/v1",
-        "DeepSeek": "https://api.deepseek.com",
-    }
-    api_provider = st.selectbox(
-        "API provider",
-        list(provider_urls),
-        help="Select a provider with an OpenAI-compatible Chat Completions API. Use its API key and model name.",
-    )
-    ai_api_key = st.text_input(
-        "API key",
-        type="password",
-        help="Used only for AI requests from this active session. It is not written into the repository.",
-    )
-    ai_base_url = provider_urls[api_provider]
-    model_suggestions = {
-        "OpenAI": [
-            ("Fast and lower cost", "gpt-6-luna"),
-            ("Balanced", "gpt-6.2-sol"),
-            ("Advanced reasoning", "gpt-6.3-astra"),
-        ],
-        "Groq": [
-            ("Fast", "llama-3.1-8b-instant"),
-            ("More capable", "llama-3.3-70b-versatile"),
-        ],
-        "OpenRouter": [("Automatic model selection", "openrouter/auto")],
-        "Together AI": [("Fast general purpose", "deepseek-ai/DeepSeek-V4.1-Flash-1017-fast")],
-        "DeepSeek": [
-            ("Fast general purpose", "deepseek-flash"),
-            ("Advanced reasoning", "deepseek-v4-pro"),
-        ],
-    }
-    suggestion_labels = [f"{purpose} — {model_id}" for purpose, model_id in model_suggestions[api_provider]]
-    suggestion_labels.append("Enter a different model ID")
-    selected_model_suggestion = st.selectbox("Suggested model", suggestion_labels, key="suggested_model")
-    selected_index = suggestion_labels.index(selected_model_suggestion)
-    if selected_index < len(model_suggestions[api_provider]):
-        ai_model = model_suggestions[api_provider][selected_index][1]
-    else:
-        ai_model = st.text_input("Custom model ID", help="Use a model ID enabled for your selected API provider.")
-    st.caption("Suggestions are starting points. Model access depends on your provider account.")
-    ai_consent = st.checkbox(
-        "I agree to send retrieved document excerpts to the selected API provider when I click Ask AI.",
-        value=False,
-    )
-    chat_consent = st.checkbox(
-        "I agree to send my chatbot messages to the selected API provider when I send them.",
-        value=False,
-    )
-    st.caption("API usage may be billed by your selected provider. Use AI only with messages and documents you are allowed to share with that provider. The key is not saved by this app.")
-    st.divider()
-    st.caption("Supported now: searchable PDF text, DOCX text and tables, XLSX, CSV, and TXT. Scanned PDF OCR is not included yet.")
-
-if not uploads:
-    st.info("Upload a document to get started.")
-    st.markdown("You can use the **Chatbot** tab without uploading a file. Upload a PDF with selectable text, a spreadsheet, a Word document, or a plain text file to explore documents.")
-
-documents: dict[str, dict] = {}
-for upload in uploads or []:
-    text, tables, error = extract_upload(upload)
-    documents[upload.name] = {"text": text, "tables": tables, "error": error}
-
-errors = [doc["error"] for doc in documents.values() if doc["error"]]
-for error in errors:
-    st.warning(error)
-
-usable = [name for name, doc in documents.items() if not doc["error"]]
-
-tab_ask, tab_ai, tab_chat, tab_analytics, tab_tables, tab_text = st.tabs(["🔎 Find evidence", "✨ Ask AI", "💬 Chatbot", "📈 Analytics", "📊 Tables", "📃 Extracted text"])
-with tab_ask:
-    if not usable:
-        st.info("Upload a supported file to search its text.")
-    else:
-        st.subheader("Find evidence in your files")
-        selected = st.selectbox("Search within", ["All files", *usable])
-        question = st.text_input("What are you looking for?", placeholder="e.g. invoice total, project deadline, monthly revenue")
-        if question.strip():
-            targets = usable if selected == "All files" else [selected]
-            results = []
-            for name in targets:
-                for line, excerpt in find_evidence(documents[name]["text"], question):
-                    results.append((name, line, excerpt))
-            if results:
-                st.caption(f"Found {len(results)} matching excerpt(s). Results are keyword matches, with source locations where available.")
-                for name, line, excerpt in results:
-                    with st.container(border=True):
-                        st.markdown(f"**{name} · excerpt {line}**")
-                        st.write(excerpt[:1200])
-            else:
-                st.info("No matching text was found. Try fewer or different keywords.")
-        else:
-            st.caption("This tab shows keyword matches. For a generated explanation grounded in excerpts, use Ask AI.")
-
-with tab_ai:
-    if not usable:
-        st.info("Upload a supported file to use document-grounded AI Q&A. Use the Chatbot tab for chat without a file.")
-    else:
-        st.subheader("Ask about an uploaded document")
-        st.caption("AI receives only relevant excerpts retrieved from the selected document(s). It does not use web search.")
-        ai_document = st.selectbox("Documents for this question", ["All uploaded files", *usable], key="ai_document")
-        if st.session_state.get("documind_qa_document") != ai_document:
-            st.session_state["documind_qa_document"] = ai_document
-            st.session_state["documind_qa_history"] = []
-        if st.button("Clear AI conversation", key="clear_ai_conversation"):
-            st.session_state["documind_qa_history"] = []
-            st.rerun()
-        with st.form("document_question_form", clear_on_submit=True):
-            ai_question = st.text_input("Question", placeholder="What is the quarter total?")
-            ask_ai = st.form_submit_button("Ask AI")
-        if ask_ai:
-            if not ai_question.strip():
-                st.warning("Enter a question first.")
-            elif not ai_api_key.strip():
-                st.warning("Paste an API key in the sidebar to use AI Q&A.")
-            elif not ai_consent:
-                st.warning("Check the document excerpt consent box in the sidebar before asking AI.")
-            else:
-                ai_sources = (
-                    {name: documents[name]["text"] for name in usable}
-                    if ai_document == "All uploaded files"
-                    else {ai_document: documents[ai_document]["text"]}
-                )
-                evidence = retrieve_evidence(ai_sources, ai_question)
-                if not evidence:
-                    st.session_state.setdefault("documind_qa_history", []).append(
-                        {"question": ai_question, "answer": "I could not find this information in your uploaded document.", "sources": []}
-                    )
-                else:
-                    try:
-                        with st.spinner("Checking the retrieved excerpts..."):
-                            answer, cited = answer_from_evidence(
-                                api_key=ai_api_key,
-                                model=ai_model,
-                                question=ai_question,
-                                evidence=evidence,
-                                base_url=ai_base_url,
-                            )
-                        st.session_state.setdefault("documind_qa_history", []).append(
-                            {"question": ai_question, "answer": answer, "sources": cited}
-                        )
-                    except Exception:
-                        st.error("The AI request failed. Check the API key, model name, network connection, and API account billing, then try again.")
-        for exchange in st.session_state.get("documind_qa_history", []):
-            with st.chat_message("user"):
-                st.write(exchange["question"])
-            with st.chat_message("assistant"):
-                st.write(exchange["answer"])
-                if exchange["sources"]:
-                    st.caption("Evidence used:")
-                    for source in exchange["sources"]:
-                        st.markdown(f"- **{source.source} · [{source.evidence_id}]** {source.text}")
-
-with tab_chat:
-    st.subheader("General chatbot")
-    st.caption("Works with or without an uploaded file. This mode does not read your uploaded files or search the web.")
-    if st.button("Clear chatbot conversation", key="clear_general_chat"):
-        st.session_state["general_chat_history"] = []
+    st.markdown("## ✦ Open Code Chat")
+    st.caption("Your files and conversations stay in this app session.")
+    if st.button("＋  New chat", use_container_width=True):
+        new_id = uuid4().hex
+        st.session_state.chat_sessions[new_id] = {
+            "title": "New chat", "messages": [], "documents": {}
+        }
+        st.session_state.active_chat_id = new_id
+        st.session_state.chat_history_picker = new_id
         st.rerun()
-    for message in st.session_state.get("general_chat_history", []):
-        with st.chat_message(message["role"]):
-            st.write(message["content"])
-    chat_prompt = st.chat_input("Message the chatbot", key="general_chat_input")
-    if chat_prompt:
-        if not ai_api_key.strip():
-            st.warning("Paste an API key in the sidebar to use the chatbot.")
-        elif not chat_consent:
-            st.warning("Check the chatbot message consent box in the sidebar before sending.")
-        else:
-            history = st.session_state.get("general_chat_history", [])
-            request_messages = [*history, {"role": "user", "content": chat_prompt}]
-            try:
-                with st.spinner("Thinking..."):
-                    chat_answer = answer_general_chat(
-                        api_key=ai_api_key,
-                        model=ai_model,
-                        messages=request_messages,
-                        base_url=ai_base_url,
-                    )
-                st.session_state["general_chat_history"] = [
-                    *request_messages,
-                    {"role": "assistant", "content": chat_answer},
-                ]
-                st.rerun()
-            except Exception:
-                st.error("The chatbot request failed. Check the API key, model name, network connection, and API account billing, then try again.")
 
-with tab_analytics:
-    st.subheader("Analytics and data science")
-    st.caption("Upload CSV or Excel data to inspect distributions, missing values, descriptive statistics, and numeric correlations.")
-    analytics_uploads = st.file_uploader(
-        "Upload data files",
-        type=["csv", "xlsx", "xlsm"],
-        accept_multiple_files=True,
-        key="analytics_file_uploader",
-        help="Files are analyzed in memory for this session and are not saved by the app.",
+    chat_ids = list(st.session_state.chat_sessions)
+    active_id = st.session_state.active_chat_id
+    if active_id not in st.session_state.chat_sessions:
+        active_id = chat_ids[-1]
+        st.session_state.active_chat_id = active_id
+    selected_chat_id = st.selectbox(
+        "Previous chats",
+        chat_ids,
+        index=chat_ids.index(active_id),
+        format_func=lambda chat_id: st.session_state.chat_sessions[chat_id]["title"],
+        key="chat_history_picker",
     )
-    analytics_datasets = []
-    if analytics_uploads:
-        for upload in analytics_uploads:
-            _, extracted_tables, upload_error = extract_upload(upload)
-            if upload_error:
-                st.warning(upload_error)
-            analytics_datasets.extend((label, frame) for label, frame in extracted_tables.items())
-    if not analytics_datasets:
-        st.info("Upload a CSV or Excel file to begin data analysis.")
+    st.session_state.active_chat_id = selected_chat_id
+    active_chat = st.session_state.chat_sessions[selected_chat_id]
+
+    st.divider()
+    st.markdown("### Attach files")
+    uploads = st.file_uploader(
+        "Choose files or a ZIP folder",
+        type=["pdf", "docx", "xlsx", "xlsm", "csv", "txt", "zip"],
+        accept_multiple_files=True,
+        key=f"uploads_{selected_chat_id}",
+        help="Select multiple files, or upload a ZIP archive containing supported files."
+    )
+    upload_errors = []
+    for upload in uploads or []:
+        files, unpack_error = unpack_upload(upload)
+        if unpack_error:
+            upload_errors.append(unpack_error)
+            continue
+        for filename, raw in files:
+            digest = hashlib.sha256(raw).hexdigest()
+            if digest in active_chat["documents"]:
+                continue
+            text, error = extract_bytes(filename, raw)
+            if error:
+                upload_errors.append(error)
+            elif text.strip():
+                active_chat["documents"][digest] = {"name": filename, "text": text}
+            else:
+                upload_errors.append(f"No readable text was found in {filename}.")
+    for error in upload_errors:
+        st.warning(error)
+    if active_chat["documents"]:
+        st.caption("Attached to this chat")
+        for document in active_chat["documents"].values():
+            st.markdown(f"📎 `{document['name']}`")
+        if st.button("Remove attached files", use_container_width=True):
+            active_chat["documents"] = {}
+            st.rerun()
+
+    st.divider()
+    st.markdown("### AI provider")
+    provider = st.selectbox("Provider", list(PROVIDER_URLS), key="provider")
+    api_key = st.text_input("API key", type="password", help="Used for this active session; it is not saved by the app.")
+    model_choices = [f"{purpose} — {model_id}" for purpose, model_id in MODEL_SUGGESTIONS[provider]]
+    model_choices.append("Enter a different model ID")
+    selected_model = st.selectbox("Suggested model", model_choices, key=f"models_{provider}")
+    if selected_model == "Enter a different model ID":
+        model = st.text_input("Custom model ID")
     else:
-        dataset_names = [label for label, _ in analytics_datasets]
-        selected_dataset = st.selectbox("Choose a dataset or worksheet", dataset_names, key="analytics_dataset")
-        frame = analytics_datasets[dataset_names.index(selected_dataset)][1]
-        metric_rows, metric_columns = st.columns(2)
-        metric_rows.metric("Rows", f"{len(frame):,}")
-        metric_columns.metric("Columns", f"{len(frame.columns):,}")
-        st.dataframe(frame, use_container_width=True, hide_index=True)
+        model = MODEL_SUGGESTIONS[provider][model_choices.index(selected_model)][1]
+    st.caption("Suggestions are starting points. Model access depends on your provider account.")
+    consent = st.checkbox("I agree to send my chat and attached file text to this provider when I send a message.")
+    st.caption("The provider may charge for API use. Uploaded files and chat history are held in this active app session.")
 
-        missing = frame.isna().sum()
-        missing_frame = missing[missing > 0].rename("Missing values").to_frame()
-        if missing_frame.empty:
-            st.success("No missing values found in this dataset.")
-        else:
-            st.markdown("#### Missing values")
-            st.dataframe(missing_frame, use_container_width=True)
 
-        numeric = frame.select_dtypes(include="number")
-        if numeric.empty:
-            st.info("This dataset has no numeric columns for statistical summaries or correlations.")
-        else:
-            st.markdown("#### Descriptive statistics")
-            st.dataframe(numeric.describe().T, use_container_width=True)
-            st.markdown("#### Numeric distributions")
-            selected_numeric = st.selectbox("Column to chart", list(numeric.columns), key="analytics_numeric_column")
-            values = numeric[selected_numeric].dropna()
-            if not values.empty:
-                bins = pd.cut(values, bins=min(20, max(1, values.nunique()))).value_counts(sort=False)
-                st.bar_chart(bins)
-            if len(numeric.columns) > 1:
-                st.markdown("#### Correlations")
-                st.dataframe(numeric.corr(), use_container_width=True)
+header_left, header_right = st.columns([5, 1])
+with header_left:
+    st.title("Open Code Chat")
+    st.caption("Ask a question, attach files for context, or return to a previous chat.")
+with header_right:
+    st.markdown("<div style='text-align:right;padding-top:1.3rem'>✦ &nbsp; AI chat</div>", unsafe_allow_html=True)
 
-with tab_tables:
-    all_tables = [(name, label, frame) for name, doc in documents.items() for label, frame in doc["tables"].items()]
-    if not all_tables:
-        st.info("Upload a spreadsheet or document containing tables to inspect them here.")
+if active_chat["documents"]:
+    file_names = ", ".join(document["name"] for document in active_chat["documents"].values())
+    st.info(f"Using attached context: {file_names}")
+
+if not active_chat["messages"]:
+    with st.container(border=True):
+        st.markdown("### Start a conversation")
+        st.write("Ask anything. Attach a file or ZIP folder if you want the chat to use your material.")
+        st.caption("Supported files: PDF, DOCX, XLSX, XLSM, CSV, and TXT. Scanned PDFs need selectable text; OCR is not included.")
+
+for message in active_chat["messages"]:
+    with st.chat_message(message["role"]):
+        st.markdown(message["content"])
+
+prompt = st.chat_input("Message Open Code Chat…")
+if prompt:
+    if not api_key.strip():
+        st.warning("Add an API key in the sidebar to send a message.")
+    elif not model.strip():
+        st.warning("Choose a suggested model or enter a model ID.")
+    elif not consent:
+        st.warning("Check the consent box before sending chat and attached file text to the provider.")
     else:
-        table_label = st.selectbox("Choose a table", [f"{name} — {label}" for name, label, _ in all_tables])
-        _, _, frame = all_tables[[f"{name} — {label}" for name, label, _ in all_tables].index(table_label)]
-        st.dataframe(frame, use_container_width=True, hide_index=True)
-        numeric = frame.select_dtypes(include="number")
-        if not numeric.empty:
-            column = st.selectbox("Summarize numeric column", list(numeric.columns))
-            values = numeric[column].dropna()
-            if not values.empty:
-                c1, c2, c3 = st.columns(3)
-                c1.metric("Total", f"{values.sum():,.2f}")
-                c2.metric("Average", f"{values.mean():,.2f}")
-                c3.metric("Rows with values", f"{len(values):,}")
-                st.bar_chart(numeric[[column]].dropna())
-
-with tab_text:
-    if not usable:
-        st.info("Upload a supported file to inspect its extracted text.")
-    else:
-        source = st.selectbox("Choose a file", usable, key="text_source")
-        extracted = documents[source]["text"]
-        st.caption(f"{len(extracted):,} characters extracted")
-        st.text_area("Extracted text", extracted[:100_000], height=480, label_visibility="collapsed")
-        if len(extracted) > 100_000:
-            st.caption("Preview limited to the first 100,000 characters.")
+        active_chat["messages"].append({"role": "user", "content": prompt})
+        if active_chat["title"] == "New chat":
+            active_chat["title"] = prompt[:48] + ("…" if len(prompt) > 48 else "")
+        documents = {
+            document["name"]: document["text"]
+            for document in active_chat["documents"].values()
+        }
+        try:
+            with st.spinner("Thinking…"):
+                response = answer_general_chat(
+                    api_key=api_key,
+                    model=model,
+                    messages=active_chat["messages"][-20:],
+                    base_url=PROVIDER_URLS[provider],
+                    documents=documents,
+                )
+            active_chat["messages"].append({"role": "assistant", "content": response})
+        except Exception as exc:
+            active_chat["messages"].append({
+                "role": "assistant",
+                "content": f"The request failed for **{provider}**. Check that the API key and model ID match your provider, then try again.\n\nProvider error: `{str(exc)[:500]}`",
+            })
+        st.rerun()
