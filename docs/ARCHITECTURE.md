@@ -55,7 +55,7 @@ Initial configurable limits are 25 MB per file, 100 PDF pages, 100,000 table row
 
 ## Local services and licensing
 
-The current Streamlit starter offers opt-in Q&A and general chat through preset OpenAI-compatible providers using a user-pasted key. Requests use only retrieved document excerpts or the general chat history after separate in-app consent. The key is held in Streamlit session memory and is not written to files by this app. API usage may incur provider charges. Native APIs that are not OpenAI-compatible and local Ollama are not supported by this connector. The Analytics tab accepts CSV and Excel workbooks and computes descriptive statistics, missing-value counts, numeric distributions, and correlations in memory.
+The current Streamlit starter offers opt-in Q&A and general chat through preset OpenAI-compatible providers using a user-pasted key. The sidebar shows provider-specific suggested model IDs and allows a custom model ID. Requests use only retrieved document excerpts or the general chat history after separate in-app consent. The key is held in Streamlit session memory and is not written to files by this app. API usage may incur provider charges. Native APIs that are not OpenAI-compatible and local Ollama are not supported by this connector. The Analytics tab accepts CSV and Excel workbooks and computes descriptive statistics, missing-value counts, numeric distributions, and correlations in memory.
 
 Tesseract is an external prerequisite. Startup reports whether `eng` and `urd` language data are available; Urdu Nastaliq and handwriting accuracy are not guaranteed.
 
