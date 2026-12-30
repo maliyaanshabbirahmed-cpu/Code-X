@@ -6,16 +6,16 @@ Run `streamlit run app.py` after installing `requirements.txt`. Upload a searcha
 
 ## General chatbot
 
-Open **Chatbot** to have a general conversation with the OpenAI API. This mode works even when no file is uploaded. Enter an API key and model in the sidebar and enable the chatbot consent checkbox. The app sends your chat messages and recent conversation history; this mode does not read uploaded files or search the web. Clear the conversation to remove its in-app history. API usage may be billed separately from ChatGPT.
+Open **Chatbot** to have a general conversation with your selected API provider. This mode works even when no file is uploaded. Choose OpenAI or **Other OpenAI-compatible API**, enter the API key and model, and for another provider enter its base URL. Providers such as Groq, OpenRouter, Together AI, and DeepSeek offer compatible endpoints. The app sends your chat messages and recent conversation history; this mode does not read uploaded files or search the web. Clear the conversation to remove its in-app history. Provider API usage may be billed separately from ChatGPT.
 
 ## Optional AI document Q&A
 
-1. Paste an OpenAI API key into the password-masked field in the sidebar and enter a model available to your account (default: `gpt-6-luna`).
-2. Check the consent box. This allows retrieved document excerpts to be sent to OpenAI when you submit a question.
+1. Choose an API provider in the sidebar. For another OpenAI-compatible API, enter its base URL. Paste its API key into the password-masked field and enter a model available to that provider (default: `gpt-6-luna`).
+2. Check the document excerpt consent box. This allows retrieved document excerpts to be sent to the selected provider when you submit a question.
 3. Open **Ask AI**, choose one uploaded document or **All uploaded files**, enter a question, and select **Ask AI**.
 4. Review the answer and displayed source excerpts. If matching evidence was not found, the app returns: “I could not find this information in your uploaded document.”
 
-The key is not saved by the app, but it is received by the Streamlit server during the active session. OpenAI API usage may be billed separately from ChatGPT. Do not use AI with documents you are not allowed to send to OpenAI.
+The key is not saved by the app, but it is received by the Streamlit server during the active session. Provider API usage may be billed separately from ChatGPT. Do not use AI with documents you are not allowed to send to the selected provider. This connector supports OpenAI-compatible Chat Completions APIs; a provider's native incompatible API is not supported.
 
 ## Limitations
 
