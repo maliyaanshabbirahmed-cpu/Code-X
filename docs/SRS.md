@@ -2,7 +2,7 @@
 
 ## Purpose
 
-DocuMind AI is a free-first, locally runnable Windows application for extracting information from documents and helping users understand their own data with grounded explanations, calculations, and charts.
+DocuMind AI is a Windows and Streamlit application for extracting information from documents and helping users understand their own data with grounded explanations, calculations, and charts. Basic extraction and keyword search work without an API key.
 
 ## Supported formats
 
@@ -29,8 +29,8 @@ Export processed results as TXT, CSV, XLSX, and JSON. Preserve Urdu using UTF-8;
 
 ## Security and privacy
 
-Validate file extension and signature, enforce size limits, generate safe stored names, and block path traversal. Never run uploaded files or macros. Treat uploaded text as untrusted. Do not commit documents, databases, or environment files. No paid APIs, hosted databases, or paid hosting.
+Validate file extension and signature, enforce size limits, generate safe stored names, and block path traversal. Never run uploaded files or macros. Treat uploaded text as untrusted. Do not commit documents, databases, or environment files. Optional AI Q&A sends retrieved excerpts to the OpenAI API only after the user enters a key, checks consent, and submits a question. The key is not written to disk by the app. API use may be billed separately from ChatGPT.
 
 ## Nonfunctional requirements
 
-Target Windows 10 x64 with 8 GB RAM. Process PDFs one page at a time, release page images, and serialize heavy work and model loading. Bound Ollama timeouts and context. Report missing OCR languages and AI service failures clearly. Do not claim extraction or AI features work until verified against tests and real samples.
+Target Windows 10 x64 with 8 GB RAM. Process PDFs one page at a time, release page images, and serialize heavy work and model loading. Bound API timeouts and context. Report missing OCR languages and AI service failures clearly. Do not claim extraction or AI features work until verified against tests and real samples.
