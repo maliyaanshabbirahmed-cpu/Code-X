@@ -1,33 +1,19 @@
 # User guide
 
-## Current app
+## Start a chat
 
-Run `streamlit run app.py` after installing `requirements.txt`. Upload a searchable PDF, DOCX, XLSX, CSV, or TXT file. Use **Find evidence** to locate matching passages, **Tables** to inspect extracted tables and basic numeric summaries, and **Extracted text** to review parser output.
+Run `streamlit run app.py` after installing `requirements.txt`, or open the deployed app. In the sidebar, choose OpenAI, Groq, OpenRouter, Together AI, or DeepSeek. Enter your API key and pick a suggested model, or select **Enter a different model ID**. Model access depends on your provider account.
 
-## General chatbot
+Check the consent box before sending. Chat works without attachments. To ask about files, attach supported files in the sidebar. Select multiple files or upload a ZIP archive containing a folder's files. The app reads PDF, DOCX, XLSX, XLSM, CSV, and TXT text. Scanned PDFs need OCR, which is not included.
 
-Open **Chatbot** to have a general conversation with your selected API provider. This mode works even when no file is uploaded. Choose OpenAI, Groq, OpenRouter, Together AI, or DeepSeek in the sidebar, enter that provider's API key, then select a suggested model or choose **Enter a different model ID**. The suggestions include options for speed, cost, or stronger reasoning where available. The app sends your chat messages and recent conversation history; this mode does not read uploaded files or search the web. Clear the conversation to remove its in-app history. Provider API usage may be billed separately from ChatGPT.
+## Return to a previous chat
 
-## Analytics and data science
+Use **Previous chats** in the sidebar to switch between conversations created during the current app session. Select **New chat** to start a separate conversation. A chat keeps its attached text context while the current app session is active. Chats are not saved across a fresh app session.
 
-1. Open **Analytics** and upload CSV or Excel (`.xlsx` or `.xlsm`) data files.
-2. Choose the dataset or worksheet to inspect its rows and columns.
-3. Review missing-value counts, numeric descriptive statistics, a chart for a selected numeric column, and a numeric correlation table when multiple numeric columns are available.
+## Fix an API error
 
-Analytics processing happens in memory for the current session. The app does not save the uploaded dataset.
+Check that the key belongs to the selected provider, that the model ID is available to your account, and that API access and billing are enabled. The chat displays a short provider error for additional troubleshooting details. Model suggestions are starting points and may vary by account.
 
-## Optional AI document Q&A
+## Privacy
 
-1. Choose an API provider in the sidebar. Paste its API key into the password-masked field and select a suggested model, or enter a model ID available to that provider.
-2. Check the document excerpt consent box. This allows retrieved document excerpts to be sent to the selected provider when you submit a question.
-3. Open **Ask AI**, choose one uploaded document or **All uploaded files**, enter a question, and select **Ask AI**.
-4. Review the answer and displayed source excerpts. If matching evidence was not found, the app returns: “I could not find this information in your uploaded document.”
-
-The key is not saved by the app, but it is received by the Streamlit server during the active session. Provider API usage may be billed separately from ChatGPT. Do not use AI with documents you are not allowed to send to the selected provider. This connector supports the listed OpenAI-compatible Chat Completions providers; a provider's native incompatible API is not supported.
-
-## Limitations
-
-- PDF extraction reads embedded text; scanned pages do not have OCR yet.
-- AI evidence retrieval uses keyword matching, not semantic search. It can miss relevant passages when wording differs. It sends only the retrieved excerpts, not every byte of every upload.
-- AI citations point to retrieved excerpts, pages, or sheets; review the cited text because model answers may still be incorrect.
-- The SQLite storage, OCR, correction, and export workflows remain planned work.
+The API key is password-masked and is not saved by the app. When you enable consent and send a message, the selected provider receives your chat history and extracted text from files attached to that chat. Files and chat history stay in Streamlit session memory; do not attach content you are not allowed to share with the provider.
