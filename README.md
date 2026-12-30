@@ -20,10 +20,11 @@ The app entry point is `app.py`; dependencies are in the root `requirements.txt`
 
 - PDF support reads embedded text; scanned pages need OCR and will not yield text yet.
 - Evidence search and AI retrieval use keyword matching, not semantic embeddings. A question with no matching terms returns the exact not-found response.
-- AI Q&A and the **Chatbot** offer provider presets for OpenAI, Groq, OpenRouter, Together AI, and DeepSeek. Choose a provider, then enter its API key and a model available to your account. These providers use OpenAI-compatible Chat Completions requests; other native API formats are not supported.
+- AI Q&A and the **Chatbot** offer provider presets for OpenAI, Groq, OpenRouter, Together AI, and DeepSeek. Choose a provider, enter its API key, and select a suggested model or enter another model ID. These providers use OpenAI-compatible Chat Completions requests; other native API formats are not supported.
 - Document Q&A sends only retrieved excerpts after you check its consent box. Model citations are checked against retrieved evidence IDs and numeric claims are checked against cited excerpts, but answers can still be wrong; inspect the displayed source text.
 - The **Chatbot** works without an upload and sends only chat messages and recent conversation history to the selected provider; it does not read uploaded files or search the web. Enable its separate consent checkbox before sending a message.
 - The **Analytics** tab accepts CSV and Excel files for row and column summaries, missing-value checks, descriptive statistics, numeric distributions, and correlations. Analysis runs in memory for the current session.
+- The home page groups Documents, Chatbot, and Analytics into a short workspace guide. Provider and model settings stay in the sidebar.
 - Provider API usage may be billed separately from ChatGPT. You supply your own key and model access.
 - Uploads are read in memory for the current app session and are not saved by this code.
 - The SQLite storage, OCR, corrections, and export workflows in `docs/` remain planned work.
