@@ -44,12 +44,16 @@ def extract_upload(upload) -> tuple[str, dict[str, pd.DataFrame], str | None]:
 
             document = Document(io.BytesIO(raw))
             paragraphs = [p.text for p in document.paragraphs if p.text.strip()]
+            table_sections = []
             for index, table in enumerate(document.tables, start=1):
                 rows = [[cell.text for cell in row.cells] for row in table.rows]
                 if rows:
                     header, *body = rows
                     tables[f"{name} · Table {index}"] = pd.DataFrame(body, columns=header)
-            return "\n".join(paragraphs), tables, None
+                    table_sections.append(
+                        f"Table {index}:\n" + "\n".join(" | ".join(row) for row in rows)
+                    )
+            return "\n\n".join([*paragraphs, *table_sections]), tables, None
     except Exception as exc:  # Keep one malformed upload from blocking the rest.
         return "", {}, f"Could not read {name}: {exc}"
     return "", {}, f"Unsupported file type: {suffix or '(no extension)'}"
@@ -138,8 +142,8 @@ with tab_ask:
 
 with tab_ai:
     st.subheader("Ask about an uploaded document")
-    st.caption("AI receives only excerpts retrieved from the document you select. It does not use web search.")
-    ai_document = st.selectbox("Document for this question", usable, key="ai_document")
+    st.caption("AI receives only relevant excerpts retrieved from the selected document(s). It does not use web search.")
+    ai_document = st.selectbox("Documents for this question", ["All uploaded files", *usable], key="ai_document")
     if st.session_state.get("documind_qa_document") != ai_document:
         st.session_state["documind_qa_document"] = ai_document
         st.session_state["documind_qa_history"] = []
@@ -157,7 +161,12 @@ with tab_ai:
         elif not ai_consent:
             st.warning("Check the consent box in the sidebar before sending document excerpts to OpenAI.")
         else:
-            evidence = retrieve_evidence({ai_document: documents[ai_document]["text"]}, ai_question)
+            ai_sources = (
+                {name: documents[name]["text"] for name in usable}
+                if ai_document == "All uploaded files"
+                else {ai_document: documents[ai_document]["text"]}
+            )
+            evidence = retrieve_evidence(ai_sources, ai_question)
             if not evidence:
                 st.session_state.setdefault("documind_qa_history", []).append(
                     {"question": ai_question, "answer": "I could not find this information in your uploaded document.", "sources": []}
