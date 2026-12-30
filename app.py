@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pandas as pd
 import streamlit as st
+from documind.llm.grounded_qa import answer_from_evidence, retrieve_evidence
 
 
 st.set_page_config(page_title="DocuMind AI", page_icon="📄", layout="wide")
@@ -80,8 +81,20 @@ with st.sidebar:
         accept_multiple_files=True,
         help="Files are read in memory for this session. This starter does not save uploads.",
     )
+    st.subheader("Optional AI Q&A")
+    ai_api_key = st.text_input(
+        "OpenAI API key",
+        type="password",
+        help="Used only for AI requests from this active session. It is not written into the repository.",
+    )
+    ai_model = st.text_input("Model", value="gpt-6-luna", help="You can replace this with another model available to your API account.")
+    ai_consent = st.checkbox(
+        "I agree to send retrieved document excerpts to OpenAI when I click Ask AI.",
+        value=False,
+    )
+    st.caption("API usage may be billed separately from ChatGPT. Use the AI option only with documents you are allowed to share with OpenAI. The key is not saved by this app.")
     st.divider()
-    st.caption("Supported now: searchable PDF text, DOCX text and tables, XLSX, CSV, and TXT. Scanned PDF OCR and AI-generated answers are not included yet.")
+    st.caption("Supported now: searchable PDF text, DOCX text and tables, XLSX, CSV, and TXT. Scanned PDF OCR is not included yet.")
 
 if not uploads:
     st.info("Upload a document to get started.")
@@ -101,7 +114,7 @@ usable = [name for name, doc in documents.items() if not doc["error"]]
 if not usable:
     st.stop()
 
-tab_ask, tab_tables, tab_text = st.tabs(["🔎 Find evidence", "📊 Tables", "📃 Extracted text"])
+tab_ask, tab_ai, tab_tables, tab_text = st.tabs(["🔎 Find evidence", "✨ Ask AI", "📊 Tables", "📃 Extracted text"])
 with tab_ask:
     st.subheader("Find evidence in your files")
     selected = st.selectbox("Search within", ["All files", *usable])
@@ -121,7 +134,57 @@ with tab_ask:
         else:
             st.info("No matching text was found. Try fewer or different keywords.")
     else:
-        st.caption("This version finds matching excerpts. It does not generate or invent answers.")
+        st.caption("This tab shows keyword matches. For a generated explanation grounded in excerpts, use Ask AI.")
+
+with tab_ai:
+    st.subheader("Ask about an uploaded document")
+    st.caption("AI receives only excerpts retrieved from the document you select. It does not use web search.")
+    ai_document = st.selectbox("Document for this question", usable, key="ai_document")
+    if st.session_state.get("documind_qa_document") != ai_document:
+        st.session_state["documind_qa_document"] = ai_document
+        st.session_state["documind_qa_history"] = []
+    if st.button("Clear AI conversation", key="clear_ai_conversation"):
+        st.session_state["documind_qa_history"] = []
+        st.rerun()
+    with st.form("document_question_form", clear_on_submit=True):
+        ai_question = st.text_input("Question", placeholder="What is the quarter total?")
+        ask_ai = st.form_submit_button("Ask AI")
+    if ask_ai:
+        if not ai_question.strip():
+            st.warning("Enter a question first.")
+        elif not ai_api_key.strip():
+            st.warning("Paste an OpenAI API key in the sidebar to use AI Q&A.")
+        elif not ai_consent:
+            st.warning("Check the consent box in the sidebar before sending document excerpts to OpenAI.")
+        else:
+            evidence = retrieve_evidence({ai_document: documents[ai_document]["text"]}, ai_question)
+            if not evidence:
+                st.session_state.setdefault("documind_qa_history", []).append(
+                    {"question": ai_question, "answer": "I could not find this information in your uploaded document.", "sources": []}
+                )
+            else:
+                try:
+                    with st.spinner("Checking the retrieved excerpts..."):
+                        answer, cited = answer_from_evidence(
+                            api_key=ai_api_key,
+                            model=ai_model,
+                            question=ai_question,
+                            evidence=evidence,
+                        )
+                    st.session_state.setdefault("documind_qa_history", []).append(
+                        {"question": ai_question, "answer": answer, "sources": cited}
+                    )
+                except Exception:
+                    st.error("The AI request failed. Check the API key, model name, network connection, and API account billing, then try again.")
+    for exchange in st.session_state.get("documind_qa_history", []):
+        with st.chat_message("user"):
+            st.write(exchange["question"])
+        with st.chat_message("assistant"):
+            st.write(exchange["answer"])
+            if exchange["sources"]:
+                st.caption("Evidence used:")
+                for source in exchange["sources"]:
+                    st.markdown(f"- **{source.source} · [{source.evidence_id}]** {source.text}")
 
 with tab_tables:
     all_tables = [(name, label, frame) for name, doc in documents.items() for label, frame in doc["tables"].items()]
