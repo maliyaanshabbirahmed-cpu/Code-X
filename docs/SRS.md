@@ -29,7 +29,7 @@ Export processed results as TXT, CSV, XLSX, and JSON. Preserve Urdu using UTF-8;
 
 ## Security and privacy
 
-Validate file extension and signature, enforce size limits, generate safe stored names, and block path traversal. Never run uploaded files or macros. Treat uploaded text as untrusted. Do not commit documents, databases, or environment files. Optional AI document Q&A sends retrieved excerpts to the selected provider only after the user enters a key, checks document-Q&A consent, and submits a question. General chatbot sends chat messages and recent conversation history only after separate consent. Support listed OpenAI-compatible providers; provider native APIs with incompatible formats are outside the current connector. The key is not written to disk by the app. API use may be billed by the provider.
+Validate file extension and signature, enforce size limits, generate safe stored names, and block path traversal. Never run uploaded files or macros. Treat uploaded text as untrusted. Do not commit documents, databases, or environment files. Optional AI document Q&A sends retrieved excerpts to the selected provider only after the user enters a key, checks document-Q&A consent, and submits a question. General chatbot sends chat messages and recent conversation history only after separate consent. Support listed OpenAI-compatible providers and show provider-specific suggested models with a custom model ID option; provider native APIs with incompatible formats are outside the current connector. The key is not written to disk by the app. API use may be billed by the provider.
 
 ## Nonfunctional requirements
 
