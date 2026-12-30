@@ -86,23 +86,24 @@ with st.sidebar:
         help="Files are read in memory for this session. This starter does not save uploads.",
     )
     st.subheader("Optional AI Q&A")
+    provider_urls = {
+        "OpenAI": "",
+        "Groq": "https://api.groq.com/openai/v1",
+        "OpenRouter": "https://openrouter.ai/api/v1",
+        "Together AI": "https://api.together.ai/v1",
+        "DeepSeek": "https://api.deepseek.com",
+    }
     api_provider = st.selectbox(
         "API provider",
-        ["OpenAI", "Other OpenAI-compatible API"],
-        help="Use a compatible provider such as Groq, OpenRouter, Together AI, DeepSeek, or your own endpoint.",
+        list(provider_urls),
+        help="Select a provider with an OpenAI-compatible Chat Completions API. Use its API key and model name.",
     )
     ai_api_key = st.text_input(
         "API key",
         type="password",
         help="Used only for AI requests from this active session. It is not written into the repository.",
     )
-    ai_base_url = ""
-    if api_provider == "Other OpenAI-compatible API":
-        ai_base_url = st.text_input(
-            "API base URL",
-            placeholder="https://api.example.com/v1",
-            help="Enter the provider's OpenAI-compatible API base URL. This app uses the Chat Completions endpoint.",
-        )
+    ai_base_url = provider_urls[api_provider]
     ai_model = st.text_input("Model", value="gpt-6-luna", help="Enter a model name available from the selected provider.")
     ai_consent = st.checkbox(
         "I agree to send retrieved document excerpts to the selected API provider when I click Ask AI.",
@@ -131,7 +132,7 @@ for error in errors:
 
 usable = [name for name, doc in documents.items() if not doc["error"]]
 
-tab_ask, tab_ai, tab_chat, tab_tables, tab_text = st.tabs(["🔎 Find evidence", "✨ Ask AI", "💬 Chatbot", "📊 Tables", "📃 Extracted text"])
+tab_ask, tab_ai, tab_chat, tab_analytics, tab_tables, tab_text = st.tabs(["🔎 Find evidence", "✨ Ask AI", "💬 Chatbot", "📈 Analytics", "📊 Tables", "📃 Extracted text"])
 with tab_ask:
     if not usable:
         st.info("Upload a supported file to search its text.")
@@ -248,6 +249,58 @@ with tab_chat:
                 st.rerun()
             except Exception:
                 st.error("The chatbot request failed. Check the API key, model name, network connection, and API account billing, then try again.")
+
+with tab_analytics:
+    st.subheader("Analytics and data science")
+    st.caption("Upload CSV or Excel data to inspect distributions, missing values, descriptive statistics, and numeric correlations.")
+    analytics_uploads = st.file_uploader(
+        "Upload data files",
+        type=["csv", "xlsx", "xlsm"],
+        accept_multiple_files=True,
+        key="analytics_file_uploader",
+        help="Files are analyzed in memory for this session and are not saved by the app.",
+    )
+    analytics_datasets = []
+    if analytics_uploads:
+        for upload in analytics_uploads:
+            _, extracted_tables, upload_error = extract_upload(upload)
+            if upload_error:
+                st.warning(upload_error)
+            analytics_datasets.extend((label, frame) for label, frame in extracted_tables.items())
+    if not analytics_datasets:
+        st.info("Upload a CSV or Excel file to begin data analysis.")
+    else:
+        dataset_names = [label for label, _ in analytics_datasets]
+        selected_dataset = st.selectbox("Choose a dataset or worksheet", dataset_names, key="analytics_dataset")
+        frame = analytics_datasets[dataset_names.index(selected_dataset)][1]
+        metric_rows, metric_columns = st.columns(2)
+        metric_rows.metric("Rows", f"{len(frame):,}")
+        metric_columns.metric("Columns", f"{len(frame.columns):,}")
+        st.dataframe(frame, use_container_width=True, hide_index=True)
+
+        missing = frame.isna().sum()
+        missing_frame = missing[missing > 0].rename("Missing values").to_frame()
+        if missing_frame.empty:
+            st.success("No missing values found in this dataset.")
+        else:
+            st.markdown("#### Missing values")
+            st.dataframe(missing_frame, use_container_width=True)
+
+        numeric = frame.select_dtypes(include="number")
+        if numeric.empty:
+            st.info("This dataset has no numeric columns for statistical summaries or correlations.")
+        else:
+            st.markdown("#### Descriptive statistics")
+            st.dataframe(numeric.describe().T, use_container_width=True)
+            st.markdown("#### Numeric distributions")
+            selected_numeric = st.selectbox("Column to chart", list(numeric.columns), key="analytics_numeric_column")
+            values = numeric[selected_numeric].dropna()
+            if not values.empty:
+                bins = pd.cut(values, bins=min(20, max(1, values.nunique()))).value_counts(sort=False)
+                st.bar_chart(bins)
+            if len(numeric.columns) > 1:
+                st.markdown("#### Correlations")
+                st.dataframe(numeric.corr(), use_container_width=True)
 
 with tab_tables:
     all_tables = [(name, label, frame) for name, doc in documents.items() for label, frame in doc["tables"].items()]
