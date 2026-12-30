@@ -86,21 +86,33 @@ with st.sidebar:
         help="Files are read in memory for this session. This starter does not save uploads.",
     )
     st.subheader("Optional AI Q&A")
+    api_provider = st.selectbox(
+        "API provider",
+        ["OpenAI", "Other OpenAI-compatible API"],
+        help="Use a compatible provider such as Groq, OpenRouter, Together AI, DeepSeek, or your own endpoint.",
+    )
     ai_api_key = st.text_input(
-        "OpenAI API key",
+        "API key",
         type="password",
         help="Used only for AI requests from this active session. It is not written into the repository.",
     )
-    ai_model = st.text_input("Model", value="gpt-6-luna", help="You can replace this with another model available to your API account.")
+    ai_base_url = ""
+    if api_provider == "Other OpenAI-compatible API":
+        ai_base_url = st.text_input(
+            "API base URL",
+            placeholder="https://api.example.com/v1",
+            help="Enter the provider's OpenAI-compatible API base URL. This app uses the Chat Completions endpoint.",
+        )
+    ai_model = st.text_input("Model", value="gpt-6-luna", help="Enter a model name available from the selected provider.")
     ai_consent = st.checkbox(
-        "I agree to send retrieved document excerpts to OpenAI when I click Ask AI.",
+        "I agree to send retrieved document excerpts to the selected API provider when I click Ask AI.",
         value=False,
     )
     chat_consent = st.checkbox(
-        "I agree to send my chatbot messages to OpenAI when I send them.",
+        "I agree to send my chatbot messages to the selected API provider when I send them.",
         value=False,
     )
-    st.caption("API usage may be billed separately from ChatGPT. Use the AI option only with messages and documents you are allowed to send to OpenAI. The key is not saved by this app.")
+    st.caption("API usage may be billed by your selected provider. Use AI only with messages and documents you are allowed to share with that provider. The key is not saved by this app.")
     st.divider()
     st.caption("Supported now: searchable PDF text, DOCX text and tables, XLSX, CSV, and TXT. Scanned PDF OCR is not included yet.")
 
@@ -164,7 +176,7 @@ with tab_ai:
             if not ai_question.strip():
                 st.warning("Enter a question first.")
             elif not ai_api_key.strip():
-                st.warning("Paste an OpenAI API key in the sidebar to use AI Q&A.")
+                st.warning("Paste an API key in the sidebar to use AI Q&A.")
             elif not ai_consent:
                 st.warning("Check the document excerpt consent box in the sidebar before asking AI.")
             else:
@@ -186,6 +198,7 @@ with tab_ai:
                                 model=ai_model,
                                 question=ai_question,
                                 evidence=evidence,
+                                base_url=ai_base_url,
                             )
                         st.session_state.setdefault("documind_qa_history", []).append(
                             {"question": ai_question, "answer": answer, "sources": cited}
@@ -214,7 +227,7 @@ with tab_chat:
     chat_prompt = st.chat_input("Message the chatbot", key="general_chat_input")
     if chat_prompt:
         if not ai_api_key.strip():
-            st.warning("Paste an OpenAI API key in the sidebar to use the chatbot.")
+            st.warning("Paste an API key in the sidebar to use the chatbot.")
         elif not chat_consent:
             st.warning("Check the chatbot message consent box in the sidebar before sending.")
         else:
@@ -226,6 +239,7 @@ with tab_chat:
                         api_key=ai_api_key,
                         model=ai_model,
                         messages=request_messages,
+                        base_url=ai_base_url,
                     )
                 st.session_state["general_chat_history"] = [
                     *request_messages,
