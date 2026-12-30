@@ -1,6 +1,6 @@
 # Code X · DocuMind AI
 
-DocuMind AI is a Streamlit app for extracting and exploring information in documents. It supports text-searchable PDFs, DOCX, XLSX, CSV, and TXT files. It shows extracted text, previews tables, summarizes numeric columns, finds keyword-matched excerpts, and offers optional AI document Q&A grounded in retrieved excerpts.
+DocuMind AI is a Streamlit app for extracting and exploring information in documents. It supports text-searchable PDFs, DOCX, XLSX, CSV, and TXT files. It shows extracted text, previews tables, summarizes numeric columns, finds keyword-matched excerpts, and offers optional AI document Q&A grounded in retrieved excerpts. A separate general-purpose chatbot can chat with or without uploaded files.
 
 ## Run locally
 
@@ -21,6 +21,7 @@ The app entry point is `app.py`; dependencies are in the root `requirements.txt`
 - PDF support reads embedded text; scanned pages need OCR and will not yield text yet.
 - Evidence search and AI retrieval use keyword matching, not semantic embeddings. A question with no matching terms returns the exact not-found response.
 - AI Q&A is optional and uses the OpenAI Responses API. It sends only retrieved excerpts after you check the consent box. Model citations are checked against retrieved evidence IDs and numeric claims are checked against cited excerpts, but answers can still be wrong; inspect the displayed source text.
+- The **Chatbot** tab is a separate general chat mode. It works without an upload and sends only chat messages and recent conversation history to OpenAI; it does not read uploaded files or search the web. Enable its separate consent checkbox before sending a message.
 - OpenAI API usage is billed separately from ChatGPT. You supply your own key and model access.
 - Uploads are read in memory for the current app session and are not saved by this code.
 - The SQLite storage, OCR, corrections, and export workflows in `docs/` remain planned work.
