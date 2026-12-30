@@ -1,0 +1,151 @@
+from __future__ import annotations
+
+import io
+import re
+from pathlib import Path
+
+import pandas as pd
+import streamlit as st
+
+
+st.set_page_config(page_title="DocuMind AI", page_icon="📄", layout="wide")
+
+
+def extract_upload(upload) -> tuple[str, dict[str, pd.DataFrame], str | None]:
+    """Read supported files in memory and return text, tables, and an error."""
+    name = upload.name
+    suffix = Path(name).suffix.lower()
+    raw = upload.getvalue()
+    tables: dict[str, pd.DataFrame] = {}
+    try:
+        if suffix == ".txt":
+            return raw.decode("utf-8-sig", errors="replace"), tables, None
+        if suffix == ".csv":
+            frame = pd.read_csv(io.BytesIO(raw), encoding="utf-8-sig", nrows=100_000)
+            tables[name] = frame
+            return frame.to_csv(index=False), tables, None
+        if suffix in {".xlsx", ".xlsm"}:
+            workbook = pd.read_excel(io.BytesIO(raw), sheet_name=None, nrows=100_000)
+            for sheet, frame in workbook.items():
+                tables[f"{name} · {sheet}"] = frame
+            text = "\n\n".join(f"Sheet: {sheet}\n{frame.to_csv(index=False)}" for sheet, frame in workbook.items())
+            return text, tables, None
+        if suffix == ".pdf":
+            import fitz
+
+            pages = []
+            with fitz.open(stream=raw, filetype="pdf") as pdf:
+                for page_number, page in enumerate(pdf, start=1):
+                    pages.append(f"[Page {page_number}]\n{page.get_text()}")
+            return "\n\n".join(pages), tables, None
+        if suffix == ".docx":
+            from docx import Document
+
+            document = Document(io.BytesIO(raw))
+            paragraphs = [p.text for p in document.paragraphs if p.text.strip()]
+            for index, table in enumerate(document.tables, start=1):
+                rows = [[cell.text for cell in row.cells] for row in table.rows]
+                if rows:
+                    header, *body = rows
+                    tables[f"{name} · Table {index}"] = pd.DataFrame(body, columns=header)
+            return "\n".join(paragraphs), tables, None
+    except Exception as exc:  # Keep one malformed upload from blocking the rest.
+        return "", {}, f"Could not read {name}: {exc}"
+    return "", {}, f"Unsupported file type: {suffix or '(no extension)'}"
+
+
+def find_evidence(text: str, question: str, limit: int = 6) -> list[tuple[int, str]]:
+    terms = [word.lower() for word in re.findall(r"[\w'-]+", question) if len(word) > 2]
+    chunks = re.split(r"(?<=[.!?])\s+|\n+", text)
+    ranked = []
+    for index, chunk in enumerate(chunks):
+        clean = " ".join(chunk.split())
+        if not clean:
+            continue
+        score = sum(clean.lower().count(term) for term in terms)
+        if score:
+            ranked.append((score, index + 1, clean))
+    ranked.sort(key=lambda item: (-item[0], item[1]))
+    return [(line, content) for _, line, content in ranked[:limit]]
+
+
+st.title("📄 DocuMind AI")
+st.caption("Explore documents and tables with clear source references.")
+
+with st.sidebar:
+    st.header("Your documents")
+    uploads = st.file_uploader(
+        "Choose files",
+        type=["pdf", "docx", "xlsx", "xlsm", "csv", "txt"],
+        accept_multiple_files=True,
+        help="Files are read in memory for this session. This starter does not save uploads.",
+    )
+    st.divider()
+    st.caption("Supported now: searchable PDF text, DOCX text and tables, XLSX, CSV, and TXT. Scanned PDF OCR and AI-generated answers are not included yet.")
+
+if not uploads:
+    st.info("Upload a document to get started.")
+    st.markdown("**Try:** a PDF with selectable text, a spreadsheet, a Word document, or a plain text file.")
+    st.stop()
+
+documents: dict[str, dict] = {}
+for upload in uploads:
+    text, tables, error = extract_upload(upload)
+    documents[upload.name] = {"text": text, "tables": tables, "error": error}
+
+errors = [doc["error"] for doc in documents.values() if doc["error"]]
+for error in errors:
+    st.warning(error)
+
+usable = [name for name, doc in documents.items() if not doc["error"]]
+if not usable:
+    st.stop()
+
+tab_ask, tab_tables, tab_text = st.tabs(["🔎 Find evidence", "📊 Tables", "📃 Extracted text"])
+with tab_ask:
+    st.subheader("Find evidence in your files")
+    selected = st.selectbox("Search within", ["All files", *usable])
+    question = st.text_input("What are you looking for?", placeholder="e.g. invoice total, project deadline, monthly revenue")
+    if question.strip():
+        targets = usable if selected == "All files" else [selected]
+        results = []
+        for name in targets:
+            for line, excerpt in find_evidence(documents[name]["text"], question):
+                results.append((name, line, excerpt))
+        if results:
+            st.caption(f"Found {len(results)} matching excerpt(s). Results are keyword matches, with source locations where available.")
+            for name, line, excerpt in results:
+                with st.container(border=True):
+                    st.markdown(f"**{name} · excerpt {line}**")
+                    st.write(excerpt[:1200])
+        else:
+            st.info("No matching text was found. Try fewer or different keywords.")
+    else:
+        st.caption("This version finds matching excerpts. It does not generate or invent answers.")
+
+with tab_tables:
+    all_tables = [(name, label, frame) for name, doc in documents.items() for label, frame in doc["tables"].items()]
+    if not all_tables:
+        st.info("No tables were found in the uploaded files.")
+    else:
+        table_label = st.selectbox("Choose a table", [f"{name} — {label}" for name, label, _ in all_tables])
+        _, _, frame = all_tables[[f"{name} — {label}" for name, label, _ in all_tables].index(table_label)]
+        st.dataframe(frame, use_container_width=True, hide_index=True)
+        numeric = frame.select_dtypes(include="number")
+        if not numeric.empty:
+            column = st.selectbox("Summarize numeric column", list(numeric.columns))
+            values = numeric[column].dropna()
+            if not values.empty:
+                c1, c2, c3 = st.columns(3)
+                c1.metric("Total", f"{values.sum():,.2f}")
+                c2.metric("Average", f"{values.mean():,.2f}")
+                c3.metric("Rows with values", f"{len(values):,}")
+                st.bar_chart(numeric[[column]].dropna())
+
+with tab_text:
+    source = st.selectbox("Choose a file", usable, key="text_source")
+    extracted = documents[source]["text"]
+    st.caption(f"{len(extracted):,} characters extracted")
+    st.text_area("Extracted text", extracted[:100_000], height=480, label_visibility="collapsed")
+    if len(extracted) > 100_000:
+        st.caption("Preview limited to the first 100,000 characters.")
