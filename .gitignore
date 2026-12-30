@@ -1,0 +1,22 @@
+# Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Local configuration and generated data
+.env
+data/**
+!data/.gitkeep
+uploads/
+storage/
+*.sqlite
+*.sqlite3
+*.db
+
+# Logs and editor files
+*.log
+.vscode/
+.idea/
+Thumbs.db
