@@ -29,7 +29,7 @@ documind/
   extraction/      PDF, image, DOCX, XLSX, CSV, and TXT engines
   analysis/        profiles, calculations, comparisons, and charts
   search/          SQLite FTS5 indexing and retrieval
-  llm/             bounded Ollama client and grounded prompts
+  llm/             bounded OpenAI Responses client and grounded prompts
   storage/         schema and parameterized repository operations
   export/          TXT, CSV, XLSX, and JSON output
   security/        safe names, path controls, and spreadsheet safety
@@ -42,7 +42,7 @@ Pages contain interface code only. Business logic belongs in `documind/`. SQLite
 ## Question routing
 
 1. Numerical questions route to approved pandas or NumPy operations. The result records columns and rows used; the LLM does not calculate numbers.
-2. Document questions retrieve indexed sections first. Explanations cite stored page or sheet references. Missing evidence is reported as missing.
+2. Document questions retrieve keyword-matched sections first. Optional OpenAI explanations cite server-generated page, sheet, or excerpt references. Missing evidence is reported as missing.
 3. Summaries process the whole document in bounded chunks and report coverage.
 4. Chart requests map to approved Plotly operations over actual tables.
 5. Ambiguous intent or columns trigger a clarification instead of guessing.
@@ -55,7 +55,7 @@ Initial configurable limits are 25 MB per file, 100 PDF pages, 100,000 table row
 
 ## Local services and licensing
 
-Ollama is optional at runtime. When unavailable, extraction, search, calculations, charts, and export remain available, and AI explanations show an unavailable status. Use the exact installed Ollama model tag from `ollama list`; `qwen3.5:2b` is the proposed default and remains to be verified locally.
+The current Streamlit starter offers opt-in OpenAI Responses API Q&A using a user-pasted key. Requests use only retrieved document excerpts after explicit in-app consent. The key is held in Streamlit session memory and is not written to files by this app. API usage may incur provider charges. A local Ollama client remains a future option if the project returns to a local-only model workflow.
 
 Tesseract is an external prerequisite. Startup reports whether `eng` and `urd` language data are available; Urdu Nastaliq and handwriting accuracy are not guaranteed.
 
