@@ -131,3 +131,35 @@ def answer_from_evidence(
     if _normalized_numbers(answer_without_references) - _normalized_numbers(" ".join(item.text for item in cited)):
         return NO_EVIDENCE, []
     return answer.strip(), cited
+
+
+def answer_general_chat(*, api_key: str, model: str, messages: list[dict[str, str]]) -> str:
+    """Run a general API chat that receives no uploaded document context."""
+    if not api_key.strip():
+        raise ValueError("Paste an OpenAI API key in the sidebar to use the chatbot.")
+    if not model.strip():
+        raise ValueError("Enter a model name before chatting.")
+    if not messages:
+        raise ValueError("Enter a message before chatting.")
+
+    from openai import OpenAI
+
+    safe_messages = [
+        {"role": item["role"], "content": item["content"]}
+        for item in messages[-16:]
+        if item.get("role") in {"user", "assistant"} and isinstance(item.get("content"), str)
+    ]
+    client = OpenAI(api_key=api_key.strip(), timeout=45.0, max_retries=0)
+    response = client.responses.create(
+        model=model.strip(),
+        instructions=(
+            "You are a helpful general-purpose chat assistant. No uploaded files or external search results "
+            "are provided in this mode. Answer the user's messages clearly, and say when you are uncertain."
+        ),
+        input=safe_messages,
+        max_output_tokens=700,
+    )
+    answer = getattr(response, "output_text", "")
+    if not isinstance(answer, str) or not answer.strip():
+        raise ValueError("The AI returned an empty response. Please try again.")
+    return answer.strip()
