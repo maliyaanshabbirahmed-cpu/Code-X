@@ -75,7 +75,13 @@ def find_evidence(text: str, question: str, limit: int = 6) -> list[tuple[int, s
 
 
 st.title("📄 DocuMind AI")
-st.caption("Explore documents and tables with clear source references.")
+st.caption("One workspace for document search, AI chat, and data analysis.")
+with st.container(border=True):
+    st.markdown("**Choose a workspace**")
+    guide_columns = st.columns(3)
+    guide_columns[0].markdown("**Documents**  \nFind evidence, ask grounded questions, and inspect extracted text.")
+    guide_columns[1].markdown("**Chatbot**  \nChat with an API model even when no file is uploaded.")
+    guide_columns[2].markdown("**Analytics**  \nUpload CSV or Excel data for statistics and charts.")
 
 with st.sidebar:
     st.header("Your documents")
@@ -85,7 +91,7 @@ with st.sidebar:
         accept_multiple_files=True,
         help="Files are read in memory for this session. This starter does not save uploads.",
     )
-    st.subheader("Optional AI Q&A")
+    st.subheader("AI settings")
     provider_urls = {
         "OpenAI": "",
         "Groq": "https://api.groq.com/openai/v1",
@@ -104,7 +110,32 @@ with st.sidebar:
         help="Used only for AI requests from this active session. It is not written into the repository.",
     )
     ai_base_url = provider_urls[api_provider]
-    ai_model = st.text_input("Model", value="gpt-6-luna", help="Enter a model name available from the selected provider.")
+    model_suggestions = {
+        "OpenAI": [
+            ("Fast and lower cost", "gpt-6-luna"),
+            ("Balanced", "gpt-6.2-sol"),
+            ("Advanced reasoning", "gpt-6.3-astra"),
+        ],
+        "Groq": [
+            ("Fast", "llama-3.1-8b-instant"),
+            ("More capable", "llama-3.3-70b-versatile"),
+        ],
+        "OpenRouter": [("Automatic model selection", "openrouter/auto")],
+        "Together AI": [("Fast general purpose", "deepseek-ai/DeepSeek-V4.1-Flash-1017-fast")],
+        "DeepSeek": [
+            ("Fast general purpose", "deepseek-flash"),
+            ("Advanced reasoning", "deepseek-v4-pro"),
+        ],
+    }
+    suggestion_labels = [f"{purpose} — {model_id}" for purpose, model_id in model_suggestions[api_provider]]
+    suggestion_labels.append("Enter a different model ID")
+    selected_model_suggestion = st.selectbox("Suggested model", suggestion_labels, key="suggested_model")
+    selected_index = suggestion_labels.index(selected_model_suggestion)
+    if selected_index < len(model_suggestions[api_provider]):
+        ai_model = model_suggestions[api_provider][selected_index][1]
+    else:
+        ai_model = st.text_input("Custom model ID", help="Use a model ID enabled for your selected API provider.")
+    st.caption("Suggestions are starting points. Model access depends on your provider account.")
     ai_consent = st.checkbox(
         "I agree to send retrieved document excerpts to the selected API provider when I click Ask AI.",
         value=False,
